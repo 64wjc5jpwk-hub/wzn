@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0">
+    <title>手势控制粒子特效</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #000; font-family: sans-serif; }
+        #canvas-container { width: 100vw; height: 100vh; position: absolute; top: 0; left: 0; z-index: 1; }
+        /* 隐藏摄像头原始画面，但必须存在于DOM中 */
+        .input_video { position: absolute; opacity: 0; pointer-events: none; width: 1px; height: 1px; }
+        
+        /* UI 控件 */
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; z-index: 10;
+        }
+        .control-group {
+            pointer-events: auto;
+            position: absolute;
+            background: rgba(255, 255, 255, 0.1);
+            backdrop-filter: blur(10px);
+            padding: 10px;
+            border-radius: 12px;
+            border: 1px solid rgba(255,255,255,0.2);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: white;
+        }
+        #color-panel { top: 20px; left: 20px; }
+        #fullscreen-btn { bottom: 20px; right: 20px; cursor: pointer; padding: 10px 20px; font-weight: bold; background: rgba(0, 200, 255, 0.3); transition: 0.3s; }
+        #fullscreen-btn:active { background: rgba(0, 200, 255, 0.6); }
+        
+        input[type="color"] {
+            border: none; width: 30px; height: 30px; cursor: pointer; background: none;
+        }
+        
+        #loading {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: #00d2ff; font-size: 1.2rem; pointer-events: none; z-index: 20; text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Loading 提示 -->
+    <div id="loading">正在初始化摄像头与AI模型...<br><span style="font-size:0.8rem; opacity:0.7">请允许摄像头权限</span></div>
+
+    <!-- 视频输入源 (MediaPipe 需要) -->
+    <video class="input_video"></video>
+
+    <!-- UI -->
+    <div id="ui-layer">
+        <div class="control-group" id="color-panel">
+            <label>粒子颜色</label>
+            <input type="color" id="particleColor" value="#00ffff">
+        </div>
+        <div class="control-group" id="fullscreen-btn">
+            全屏模式
+        </div>
+    </div>
+
+    <!-- Three.js 容器 -->
+    <div id="canvas-container"></div>
+
+    <!-- 引入库文件 (CDN) -->
+    <!-- Three.js -->
+    <script src="https://unpkg.com/three@0.132.2/build/three.min.js"></script>
+    <!-- MediaPipe Hands -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+    <script>
+        // --- 配置与全局变量 ---
+        const CONFIG = {
+            textA: "吴湛宁",
+            textB: "大傻比",
+            particleSize: 3.0, // 粒子大小
+            particleCount: 2500, // 粒子总数限制 (优化移动端性能)
+            area: 400, // 粒子分布区域大小
+            interactionRadius: 80, // 手势影响半径
+            lerpSpeed: 0.08 // 粒子归位速度
+        };
+
+        let scene, camera, renderer;
+        let particles, geometry, material;
+        let targetPositions = []; // 存储目标位置
+        let currentTextState = 'A'; // 'A' or 'B'
+        
+        // 手势相关
+        let handPosition = new THREE.Vector3(9999, 9999, 0); // 手的位置（映射到3D坐标
